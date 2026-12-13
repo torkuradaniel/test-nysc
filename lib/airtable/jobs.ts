@@ -19,6 +19,7 @@ type AirtableJobFields = {
   'Salary Min'?: number
   'Salary Max'?: number
   Status?: string
+  [field: string]: unknown
 }
 
 type AirtableRecord = {
@@ -42,6 +43,54 @@ function getConfig() {
   return { token, baseId, tableId }
 }
 
+// Airtable field names are case- and whitespace-sensitive, so match them loosely.
+const normalizeFieldName = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '')
+
+// Most specific first: an application link always beats a generic source link.
+const APPLY_FIELD_NAMES = ['applyurl', 'applylink', 'applicationurl', 'applicationlink', 'joblink', 'joburl']
+const FALLBACK_FIELD_NAMES = ['sourceurl', 'sourcelink', 'url', 'link']
+
+// Accepts plain URL/text fields, button fields ({ label, url }) and lookup/rollup arrays.
+function extractUrl(value: unknown): string {
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    return /^https?:\/\//i.test(trimmed) ? trimmed : ''
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const url = extractUrl(item)
+      if (url) return url
+    }
+    return ''
+  }
+  if (value && typeof value === 'object' && 'url' in value) {
+    return extractUrl((value as { url: unknown }).url)
+  }
+  return ''
+}
+
+function getApplyUrl(fields: AirtableJobFields): string {
+  const byName = new Map<string, unknown>()
+  for (const [name, value] of Object.entries(fields)) {
+    byName.set(normalizeFieldName(name), value)
+  }
+
+  const firstUrl = (names: Iterable<string>) => {
+    for (const name of names) {
+      const url = extractUrl(byName.get(name))
+      if (url) return url
+    }
+    return ''
+  }
+
+  return (
+    firstUrl(APPLY_FIELD_NAMES) ||
+    // Any other field that is clearly an application link, e.g. "Job Application URL".
+    firstUrl([...byName.keys()].filter(name => /appl(y|ication)/.test(name))) ||
+    firstUrl(FALLBACK_FIELD_NAMES)
+  )
+}
+
 function toJob(record: AirtableRecord): Job | null {
   const fields = record.fields
   const role = fields['Job Title']?.trim()
@@ -55,7 +104,7 @@ function toJob(record: AirtableRecord): Job | null {
     location: fields.Location?.trim() || 'Location not listed',
     datePosted: fields['Posted Date'] || record.createdTime.slice(0, 10),
     source: fields.Source?.trim() || 'Direct',
-    sourceUrl: fields['Apply URL'] || fields['Source URL'] || fields.URL || '',
+    sourceUrl: getApplyUrl(fields),
     sector: fields.Sector?.trim() || 'Other',
     description: fields.Description?.trim() || '',
     employmentType: fields['Employment Type']?.trim() || '',
