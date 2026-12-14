@@ -244,8 +244,10 @@ const JobsGrid = styled.div`
   }
 `
 
-const JobCard = styled.div`
+const JobCard = styled(Link)`
+  display: block;
   background: #f7f4ee;
+  text-decoration: none;
   border: 0;
   border-radius: 14px;
   padding: 1.5rem;
@@ -576,7 +578,7 @@ export default function HomepageClient({ jobs: featuredJobs }: { jobs: Job[] }) 
 
           <JobsGrid>
             {featuredJobs.map(job => (
-              <JobCard key={job.id}>
+              <JobCard key={job.id} href={`/jobs/${job.id}`}>
                 <JobRole>{job.role}</JobRole>
                 <JobMeta>{job.company} · {job.location}</JobMeta>
                 <SourceTag>via {job.source}</SourceTag>
